@@ -1,11 +1,10 @@
 import { Pool } from "pg";
-import { env } from "../config/env.js";
+import "dotenv/config";
 
 export const pool = new Pool({
-  connectionString: env.DATABASE_URL,
-  ssl: env.NODE_ENV === "production" ? { rejectUnauthorized: true } : false,
-});
-
-pool.on("error", (error) => {
-  console.error("Unexpected PostgreSQL pool error:", error);
+  user: process.env.DB_USER,
+  host: process.env.DB_HOST,
+  database: process.env.DB_NAME,
+  password: process.env.DB_PASSWORD,
+  port: Number(process.env.DB_PORT) || 5432,
 });
