@@ -1,5 +1,9 @@
 import { Router } from "express";
+import { authenticate } from "../middleware/auth";
+import { login, me } from "../controllers/auth.controller";
+
 const router = Router();
-// TODO: connect login, registration/invitation, and current-user controllers.
-router.get("/", (_req, res) => res.status(501).json({ message: "Auth endpoints not implemented" }));
+router.post("/login", login);
+router.get("/me", authenticate, me);
+
 export default router;

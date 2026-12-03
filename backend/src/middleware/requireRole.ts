@@ -1,11 +1,12 @@
-import type { NextFunction, Request, Response } from "express";
+import { Request, Response, NextFunction } from "express";
+import { AuthUser } from "./auth";
+import { AppError } from "../utils/appError";
 
-export function requireRole(...roles: string[]) {
-  return (req: Request, res: Response, next: NextFunction) => {
-    if (!req.user) return res.status(401).json({ message: "Authentication required" });
-    if (!roles.includes(req.user.role)) {
-      return res.status(403).json({ message: "Insufficient permissions" });
+export const requireRole =
+  (...roles: AuthUser["role"][]) =>
+  (req: Request, _res: Response, next: NextFunction) => {
+    if (!req.user || !roles.includes(req.user.role)) {
+      throw new AppError(403, "You do not have permission to do this");
     }
     next();
   };
-}

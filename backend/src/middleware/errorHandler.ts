@@ -1,17 +1,23 @@
-import type { NextFunction, Request, Response } from "express";
-import { AppError } from "../utils/appError.js";
-import { env } from "../config/env.js";
+import { Request, Response, NextFunction } from "express";
+import { ZodError } from "zod";
+import { AppError } from "../utils/appError";
 
-export function errorHandler(
-  error: unknown, _req: Request, res: Response, _next: NextFunction
-) {
-  if (error instanceof AppError) {
-    return res.status(error.statusCode).json({ message: error.message });
+export function notFound(_req: Request, res: Response) {
+  res.status(404).json({ error: "Route not found" });
+}
+
+export function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction) {
+  if (err instanceof ZodError) {
+    res.status(400).json({
+      error: "Validation failed",
+      details: err.issues.map((i) => ({ field: i.path.join("."), message: i.message })),
+    });
+    return;
   }
-  console.error(error);
-  return res.status(500).json({
-    message: "Internal server error",
-    ...(env.NODE_ENV === "development" && error instanceof Error
-      ? { detail: error.message } : {}),
-  });
+  if (err instanceof AppError) {
+    res.status(err.status).json({ error: err.message });
+    return;
+  }
+  console.error(err);
+  res.status(500).json({ error: "Something went wrong" });
 }

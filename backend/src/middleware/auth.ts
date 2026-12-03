@@ -1,26 +1,32 @@
-import type { NextFunction, Request, Response } from "express";
+import { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
-import { env } from "../config/env.js";
+import { env } from "../config/env";
+import { AppError } from "../utils/appError";
 
 export interface AuthUser {
   id: string;
-  role: string;
+  role: "owner" | "staff";
+  name: string;
 }
+
 declare global {
   namespace Express {
-    interface Request { user?: AuthUser; }
+    interface Request {
+      user?: AuthUser;
+    }
   }
 }
 
-export function authenticate(req: Request, res: Response, next: NextFunction) {
+export function authenticate(req: Request, _res: Response, next: NextFunction) {
   const header = req.headers.authorization;
-  const token = header?.startsWith("Bearer ") ? header.slice(7) : undefined;
-  if (!token) return res.status(401).json({ message: "Authentication required" });
+  if (!header?.startsWith("Bearer ")) throw new AppError(401, "Not authenticated");
 
+  let payload: jwt.JwtPayload;
   try {
-    req.user = jwt.verify(token, env.JWT_SECRET) as AuthUser;
-    next();
+    payload = jwt.verify(header.slice(7), env.jwtSecret) as jwt.JwtPayload;
   } catch {
-    return res.status(401).json({ message: "Invalid or expired token" });
+    throw new AppError(401, "Invalid or expired token");
   }
+  req.user = { id: payload.sub as string, role: payload.role, name: payload.name };
+  next();
 }

@@ -1,17 +1,28 @@
-/**
- * Seed entry point.
- * Add the owner-account and sample-data inserts after confirming the schema
- * in db/migrations/001_init.sql. Keep passwords hashed with bcrypt.
- */
 import "dotenv/config";
+import bcrypt from "bcrypt";
+import { pool } from "../src/db/pool";
 
-async function main() {
-  throw new Error(
-    "Seed data is not configured yet. Add inserts that match your database migration."
+async function seed() {
+  const name = process.env.SEED_OWNER_NAME || "Shop Owner";
+  const email = process.env.SEED_OWNER_EMAIL;
+  const password = process.env.SEED_OWNER_PASSWORD;
+  if (!email || !password) {
+    throw new Error("Set SEED_OWNER_EMAIL and SEED_OWNER_PASSWORD in .env");
+  }
+
+  const hash = await bcrypt.hash(password, 12);
+  await pool.query(
+    `INSERT INTO users (name, email, password_hash, role)
+     VALUES ($1, $2, $3, 'owner')
+     ON CONFLICT (email) DO NOTHING`,
+    [name, email.toLowerCase(), hash]
   );
+  console.log("Owner account ready:", email);
 }
 
-main().catch((error) => {
-  console.error("Seed failed:", error);
-  process.exit(1);
-});
+seed()
+  .catch((err) => {
+    console.error(err);
+    process.exitCode = 1;
+  })
+  .finally(() => pool.end());
