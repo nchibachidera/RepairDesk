@@ -1,16 +1,15 @@
-import { pool } from "../db/pool.js";
+import { pool } from "../db/pool";
 
-/**
- * Adapt table/column names to your existing migration before calling this.
- */
-export async function writeAuditLog(
-  _actorId: string,
-  _action: string,
-  _entityType: string,
-  _entityId?: string,
-  _metadata?: Record<string, unknown>,
+export async function logAudit(
+  userId: string | undefined,
+  action: string,
+  entity: string,
+  entityId?: string,
+  details?: Record<string, unknown>
 ) {
-  throw new Error("Implement writeAuditLog using the audit table in your migration.");
-  // Example pattern once schema is confirmed:
-  // await pool.query("INSERT INTO audit_logs (...) VALUES (...)", [...]);
+  await pool.query(
+    `INSERT INTO audit_logs (user_id, action, entity, entity_id, details)
+     VALUES ($1, $2, $3, $4, $5)`,
+    [userId ?? null, action, entity, entityId ?? null, details ? JSON.stringify(details) : null]
+  );
 }
