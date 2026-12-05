@@ -5,6 +5,7 @@ import { env } from "./config/env";
 import { pool } from "./db/pool";
 import authRoutes from "./routes/auth.routes";
 import { errorHandler, notFound } from "./middleware/errorHandler";
+import customerRoutes from "./routes/customers.routes";
 
 const app = express();
 
@@ -18,6 +19,7 @@ app.get("/health", async (_req, res) => {
 });
 
 app.use("/api/auth", authRoutes);
+app.use("/api/customers", customerRoutes);
 
 app.use(notFound);
 app.use(errorHandler);
