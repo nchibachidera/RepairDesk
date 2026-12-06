@@ -1,5 +1,21 @@
 import { Router } from "express";
+import { authenticate } from "../middleware/auth";
+import {
+  listTickets,
+  getTicket,
+  createTicket,
+  updateTicket,
+  updateTicketStatus,
+} from "../controllers/tickets.controller";
+
 const router = Router();
-// TODO: define tickets endpoints and connect controller methods.
-router.get("/", (_req, res) => res.status(501).json({ message: "Tickets endpoints not implemented" }));
+
+router.use(authenticate);
+
+router.get("/", listTickets);
+router.get("/:id", getTicket);
+router.post("/", createTicket);
+router.patch("/:id", updateTicket);
+router.patch("/:id/status", updateTicketStatus);
+
 export default router;
