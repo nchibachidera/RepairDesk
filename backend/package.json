@@ -9,7 +9,8 @@
     "start": "node dist/server.js",
     "seed": "tsx db/seed.ts",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "reset-password": "tsx db/reset-password.ts"
   },
   "dependencies": {
     "bcrypt": "^5.1.1",
