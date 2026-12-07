@@ -18,10 +18,22 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
     res.status(err.status).json({ error: err.message });
     return;
   }
+  if (typeof err === "object" && err !== null && (err as { type?: string }).type === "entity.parse.failed") {
+    res.status(400).json({ error: "Request body is not valid JSON" });
+    return;
+  }
   if (typeof err === "object" && err !== null && "code" in err) {
     const code = (err as { code?: string }).code;
     if (code === "23503") {
       res.status(400).json({ error: "A referenced record does not exist" });
+      return;
+    }
+    if (code === "23505") {
+      res.status(409).json({ error: "A record with this value already exists" });
+      return;
+    }
+    if (code === "23514") {
+      res.status(400).json({ error: "A value is outside the allowed range" });
       return;
     }
     if (code === "22P02") {
