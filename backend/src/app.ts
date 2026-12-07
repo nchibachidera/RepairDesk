@@ -6,6 +6,7 @@ import { pool } from "./db/pool";
 import authRoutes from "./routes/auth.routes";
 import { errorHandler, notFound } from "./middleware/errorHandler";
 import customerRoutes from "./routes/customers.routes";
+import ticketRoutes from "./routes/tickets.routes";
 
 const app = express();
 
@@ -20,6 +21,7 @@ app.get("/health", async (_req, res) => {
 
 app.use("/api/auth", authRoutes);
 app.use("/api/customers", customerRoutes);
+app.use("/api/tickets", ticketRoutes);
 
 app.use(notFound);
 app.use(errorHandler);

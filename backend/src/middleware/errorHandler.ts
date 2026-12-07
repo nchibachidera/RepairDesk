@@ -18,6 +18,17 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
     res.status(err.status).json({ error: err.message });
     return;
   }
+  if (typeof err === "object" && err !== null && "code" in err) {
+    const code = (err as { code?: string }).code;
+    if (code === "23503") {
+      res.status(400).json({ error: "A referenced record does not exist" });
+      return;
+    }
+    if (code === "22P02") {
+      res.status(400).json({ error: "Invalid value in request" });
+      return;
+    }
+  }
   console.error(err);
   res.status(500).json({ error: "Something went wrong" });
 }
