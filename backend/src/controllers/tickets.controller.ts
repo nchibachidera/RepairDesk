@@ -66,7 +66,7 @@ const TRANSITIONS: Record<string, string[]> = {
 
 const CLOSED = ["collected", "cancelled"];
 
-async function fetchTicket(id: string) {
+export async function fetchTicket(id: string) {
   const { rows } = await pool.query(`${TICKET_SELECT} WHERE t.id = $1`, [id]);
   if (!rows[0]) throw new AppError(404, "Ticket not found");
   return rows[0];
@@ -154,6 +154,16 @@ export const updateTicket: RequestHandler = async (req, res) => {
     throw new AppError(409, "Closed tickets cannot be edited");
   }
 
+  if (data.estimatedCost !== undefined) {
+    const paid = await pool.query(
+      "SELECT COALESCE(SUM(amount), 0)::float8 AS paid FROM payments WHERE ticket_id = $1",
+      [id]
+    );
+    if (data.estimatedCost < paid.rows[0].paid) {
+      throw new AppError(409, "Estimated cost cannot be lower than the amount already paid");
+    }
+  }
+
   const entries = Object.entries(data).filter(([, v]) => v !== undefined) as [
     keyof typeof COLUMN_MAP,
     unknown,
@@ -179,6 +189,18 @@ export const updateTicketStatus: RequestHandler = async (req, res) => {
 
   if (!TRANSITIONS[from].includes(next)) {
     throw new AppError(409, `A ticket cannot move from "${from}" to "${next}"`);
+  }
+
+  if (next === "collected") {
+    const check = await pool.query(
+      `SELECT (t.estimated_cost - COALESCE(
+                (SELECT SUM(amount) FROM payments WHERE ticket_id = t.id), 0)) > 0 AS owing
+       FROM tickets t WHERE t.id = $1`,
+      [id]
+    );
+    if (check.rows[0].owing) {
+      throw new AppError(409, "The balance must be fully paid before the device is collected");
+    }
   }
 
   // The WHERE clause includes the old status, so two people changing it at once cannot both win
