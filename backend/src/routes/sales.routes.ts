@@ -1,5 +1,13 @@
 import { Router } from "express";
+import { authenticate } from "../middleware/auth";
+import { createSale, getSale, listSales } from "../controllers/sales.controller";
+
 const router = Router();
-// TODO: define sales endpoints and connect controller methods.
-router.get("/", (_req, res) => res.status(501).json({ message: "Sales endpoints not implemented" }));
+
+router.use(authenticate);
+
+router.get("/", listSales);
+router.get("/:id", getSale);
+router.post("/", createSale);
+
 export default router;
