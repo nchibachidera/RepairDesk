@@ -8,6 +8,7 @@ import customerRoutes from "./routes/customers.routes";
 import ticketRoutes from "./routes/tickets.routes";
 import productRoutes from "./routes/products.routes";
 import salesRoutes from "./routes/sales.routes";
+import usersRoutes from "./routes/users.routes";
 import reportsRoutes from "./routes/reports.routes";
 import { errorHandler, notFound } from "./middleware/errorHandler";
 
@@ -27,6 +28,7 @@ app.use("/api/customers", customerRoutes);
 app.use("/api/tickets", ticketRoutes);
 app.use("/api/products", productRoutes);
 app.use("/api/sales", salesRoutes);
+app.use("/api/users", usersRoutes);
 app.use("/api", reportsRoutes); // /api/dashboard and /api/reports
 
 app.use(notFound);
