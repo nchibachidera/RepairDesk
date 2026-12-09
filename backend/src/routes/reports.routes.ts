@@ -1,5 +1,11 @@
 import { Router } from "express";
+import { authenticate } from "../middleware/auth";
+import { requireRole } from "../middleware/requireRole";
+import { dashboard, report } from "../controllers/reports.controller";
+
 const router = Router();
-// TODO: define reports endpoints and connect controller methods.
-router.get("/", (_req, res) => res.status(501).json({ message: "Reports endpoints not implemented" }));
+
+router.get("/dashboard", authenticate, dashboard);
+router.get("/reports", authenticate, requireRole("owner"), report);
+
 export default router;
