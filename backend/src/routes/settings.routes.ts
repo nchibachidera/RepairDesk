@@ -1,5 +1,11 @@
 import { Router } from "express";
+import { authenticate } from "../middleware/auth";
+import { requireRole } from "../middleware/requireRole";
+import { getSettings, updateSettings } from "../controllers/settings.controller";
+
 const router = Router();
-// TODO: define settings endpoints and connect controller methods.
-router.get("/", (_req, res) => res.status(501).json({ message: "Settings endpoints not implemented" }));
+
+router.get("/", authenticate, getSettings); // owner and staff
+router.patch("/", authenticate, requireRole("owner"), updateSettings);
+
 export default router;

@@ -1,5 +1,10 @@
 import { Router } from "express";
+import { authenticate } from "../middleware/auth";
+import { requireRole } from "../middleware/requireRole";
+import { listAuditLogs } from "../controllers/audit.controller";
+
 const router = Router();
-// TODO: define audit endpoints and connect controller methods.
-router.get("/", (_req, res) => res.status(501).json({ message: "Audit endpoints not implemented" }));
+
+router.get("/", authenticate, requireRole("owner"), listAuditLogs);
+
 export default router;
