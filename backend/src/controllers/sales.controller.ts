@@ -4,6 +4,7 @@ import { withTransaction } from "../db/transaction";
 import { AppError } from "../utils/appError";
 import { logAudit } from "../utils/audit";
 import { createSaleSchema, idParamSchema, listQuerySchema } from "../validators/sales.validator";
+import { voidSaleSchema } from "../validators/salesVoid.validator";
 
 const STAFF_MAX_DISCOUNT_PERCENT = 10;
 
@@ -19,10 +20,15 @@ async function fetchSale(id: string) {
             s.payment_method AS "paymentMethod",
             s.cashier_id AS "cashierId",
             u.name AS "cashierName",
-            s.created_at AS "createdAt"
+            s.created_at AS "createdAt",
+            (s.voided_at IS NOT NULL) AS voided,
+            s.voided_at AS "voidedAt",
+            s.void_reason AS "voidReason",
+            vu.name AS "voidedByName"
      FROM sales s
      LEFT JOIN customers c ON c.id = s.customer_id
      JOIN users u ON u.id = s.cashier_id
+     LEFT JOIN users vu ON vu.id = s.voided_by
      WHERE s.id = $1`,
     [id]
   );
@@ -189,7 +195,8 @@ export const listSales: RequestHandler = async (req, res) => {
             s.total::float8 AS total,
             s.payment_method AS "paymentMethod",
             u.name AS "cashierName",
-            s.created_at AS "createdAt"
+            s.created_at AS "createdAt",
+            (s.voided_at IS NOT NULL) AS voided
      FROM sales s
      LEFT JOIN customers c ON c.id = s.customer_id
      JOIN users u ON u.id = s.cashier_id
@@ -199,4 +206,51 @@ export const listSales: RequestHandler = async (req, res) => {
     params
   );
   res.json({ sales: rows });
+};
+
+export const voidSale: RequestHandler = async (req, res) => {
+  const { id } = idParamSchema.parse(req.params);
+  const { reason } = voidSaleSchema.parse(req.body);
+
+  await withTransaction(async (client) => {
+    // Lock the sale so two people cannot void it at the same moment
+    const sale = await client.query(
+      "SELECT receipt_no, voided_at, total::float8 AS total FROM sales WHERE id = $1 FOR UPDATE",
+      [id]
+    );
+    if (!sale.rows[0]) throw new AppError(404, "Sale not found");
+    if (sale.rows[0].voided_at) throw new AppError(409, "This sale has already been voided");
+    const receiptNo: string = sale.rows[0].receipt_no;
+
+    const items = await client.query(
+      "SELECT product_id, quantity FROM sale_items WHERE sale_id = $1 ORDER BY product_id",
+      [id]
+    );
+    for (const item of items.rows) {
+      await client.query("UPDATE products SET stock_qty = stock_qty + $1 WHERE id = $2", [
+        item.quantity,
+        item.product_id,
+      ]);
+      await client.query(
+        `INSERT INTO stock_movements (product_id, type, quantity, reference, user_id)
+         VALUES ($1, 'sale', $2, $3, $4)`,
+        [item.product_id, item.quantity, `Void ${receiptNo}`, req.user!.id]
+      );
+    }
+
+    await client.query(
+      "UPDATE sales SET voided_at = now(), voided_by = $1, void_reason = $2 WHERE id = $3",
+      [req.user!.id, reason, id]
+    );
+    await logAudit(
+      req.user!.id,
+      "void_sale",
+      "sale",
+      id,
+      { receiptNo, total: sale.rows[0].total, reason },
+      client
+    );
+  });
+
+  res.json({ sale: await fetchSale(id) });
 };

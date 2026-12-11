@@ -76,7 +76,7 @@ export const dashboard: RequestHandler = async (req, res) => {
                 pay AS (SELECT (created_at AT TIME ZONE $1::text)::date AS day, SUM(amount) AS total
                         FROM payments GROUP BY 1),
                 sal AS (SELECT (created_at AT TIME ZONE $1::text)::date AS day, SUM(total) AS total
-                        FROM sales GROUP BY 1)
+                        FROM sales WHERE voided_at IS NULL GROUP BY 1)
            SELECT to_char(days.day, 'YYYY-MM-DD') AS date,
                   COALESCE(pay.total, 0)::float8 AS repairs,
                   COALESCE(sal.total, 0)::float8 AS sales,
@@ -145,7 +145,7 @@ export const report: RequestHandler = async (req, res) => {
     ),
     pool.query(
       `SELECT COALESCE(SUM(total), 0)::float8 AS total, COUNT(*)::int AS count
-       FROM sales WHERE created_at >= $1 AND created_at < $2`,
+       FROM sales WHERE created_at >= $1 AND created_at < $2 AND voided_at IS NULL`,
       window
     ),
     pool.query(
@@ -153,7 +153,8 @@ export const report: RequestHandler = async (req, res) => {
        FROM (
          SELECT method, amount, created_at FROM payments
          UNION ALL
-         SELECT payment_method AS method, total AS amount, created_at FROM sales
+         SELECT payment_method AS method, total AS amount, created_at
+         FROM sales WHERE voided_at IS NULL
        ) x
        WHERE created_at >= $1 AND created_at < $2
        GROUP BY method
@@ -167,7 +168,7 @@ export const report: RequestHandler = async (req, res) => {
               SUM(si.quantity * si.unit_price)::float8 AS revenue
        FROM sale_items si
        JOIN sales s ON s.id = si.sale_id
-       WHERE s.created_at >= $1 AND s.created_at < $2
+       WHERE s.created_at >= $1 AND s.created_at < $2 AND s.voided_at IS NULL
        GROUP BY si.product_id, si.name
        ORDER BY "unitsSold" DESC, revenue DESC
        LIMIT 10`,

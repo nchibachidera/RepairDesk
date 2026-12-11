@@ -18,8 +18,13 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
     res.status(err.status).json({ error: err.message });
     return;
   }
-  if (typeof err === "object" && err !== null && (err as { type?: string }).type === "entity.parse.failed") {
+  const type = typeof err === "object" && err !== null ? (err as { type?: string }).type : undefined;
+  if (type === "entity.parse.failed") {
     res.status(400).json({ error: "Request body is not valid JSON" });
+    return;
+  }
+  if (type === "entity.too.large") {
+    res.status(413).json({ error: "Request body is too large" });
     return;
   }
   if (typeof err === "object" && err !== null && "code" in err) {
