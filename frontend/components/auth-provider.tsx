@@ -1,57 +1,64 @@
 "use client"
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react"
-import type { User } from "@/types"
-import * as api from "@/lib/api"
+import * as authApi from "@/lib/auth-api"
+import type { SessionUser } from "@/lib/auth-api"
 
-const STORAGE_KEY = "repairdesk.user"
+// The demo version saved the user in the browser. We delete that leftover once.
+const OLD_STORAGE_KEY = "repairdesk.user"
 
 type AuthContextValue = {
-  user: User | null
+  user: SessionUser | null
   ready: boolean
-  signIn: (email: string, password: string) => Promise<User>
-  signOut: () => void
+  signIn: (email: string, password: string) => Promise<SessionUser>
+  signOut: () => Promise<void>
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null)
+  const [user, setUser] = useState<SessionUser | null>(null)
   const [ready, setReady] = useState(false)
 
+  // On every page load, ask the server who is signed in (the httpOnly cookie answers)
   useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem(STORAGE_KEY)
-      if (saved) {
-        const parsed = JSON.parse(saved) as Partial<User>
-        if (typeof parsed.id === "string" && typeof parsed.email === "string") {
-          void api.getUsers().then(users => {
-            const restored = users.find(candidate => candidate.id === parsed.id && candidate.email === parsed.email) ?? null
-            setUser(restored)
-            api.setCurrentUser(restored)
-            if (!restored) window.localStorage.removeItem(STORAGE_KEY)
-          }).finally(() => setReady(true))
-          return
-        }
-        window.localStorage.removeItem(STORAGE_KEY)
-      }
-    } catch {
-      window.localStorage.removeItem(STORAGE_KEY)
+    window.localStorage.removeItem(OLD_STORAGE_KEY)
+    let cancelled = false
+    authApi
+      .getSession()
+      .then(sessionUser => {
+        if (!cancelled) setUser(sessionUser)
+      })
+      .catch(() => {
+        if (!cancelled) setUser(null)
+      })
+      .finally(() => {
+        if (!cancelled) setReady(true)
+      })
+    return () => {
+      cancelled = true
     }
-    setReady(true)
+  }, [])
+
+  // Any request that comes back 401 means the session ended: show the login page
+  useEffect(() => {
+    const onUnauthorized = () => setUser(null)
+    window.addEventListener("repairdesk:unauthorized", onUnauthorized)
+    return () => window.removeEventListener("repairdesk:unauthorized", onUnauthorized)
   }, [])
 
   const signIn = useCallback(async (email: string, password: string) => {
-    const signedInUser = await api.login(email, password)
+    const signedInUser = await authApi.login(email, password)
     setUser(signedInUser)
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(signedInUser))
     return signedInUser
   }, [])
 
-  const signOut = useCallback(() => {
-    window.localStorage.removeItem(STORAGE_KEY)
-    api.setCurrentUser(null)
-    setUser(null)
+  const signOut = useCallback(async () => {
+    try {
+      await authApi.logout()
+    } finally {
+      setUser(null)
+    }
   }, [])
 
   const value = useMemo(() => ({ user, ready, signIn, signOut }), [user, ready, signIn, signOut])
