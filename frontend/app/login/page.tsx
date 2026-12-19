@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react"
 import { useRouter } from "next/navigation"
-import { ArrowRight, ShieldCheck, Wrench } from "lucide-react"
+import { ArrowRight, Wrench } from "lucide-react"
 import { FormField } from "@/components/repairdesk-ui"
 import { useAuth } from "@/components/auth-provider"
 
@@ -24,8 +24,8 @@ export default function LoginPage() {
     try {
       await signIn(String(form.get("email")), String(form.get("password")))
       router.replace("/")
-    } catch {
-      setError("The email or password is incorrect. Please try again.")
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Something went wrong. Please try again.")
     } finally {
       setSubmitting(false)
     }
@@ -44,7 +44,6 @@ export default function LoginPage() {
         {error && <p className="login-error" role="alert">{error}</p>}
         <button className="btn btn-primary full" type="submit" disabled={submitting}>{submitting ? "Signing in…" : "Sign in"}<ArrowRight size={16}/></button>
       </form>
-      <div className="login-hint"><ShieldCheck size={15}/><span>Demo accounts: owner@repairdesk.com or staff@repairdesk.com · password123</span></div>
     </section>
     <p className="login-footer">© 2026 RepairDesk · Shop management</p>
   </main>

@@ -38,7 +38,18 @@ export async function http<T = unknown>(
 
   if (res.status === 204) return undefined as T;
 
-  const data = (await res.json().catch(() => null)) as unknown;
+  const contentType = res.headers.get("content-type") ?? "";
+  const data = contentType.includes("application/json")
+    ? ((await res.json().catch(() => null)) as unknown)
+    : null;
+
+  // The server answered with something that is not JSON (for example a web page)
+  if (data === null) {
+    throw new ApiError(
+      res.status,
+      `Unexpected response from the server (status ${res.status}, type "${contentType || "none"}")`
+    );
+  }
 
   if (!res.ok) {
     // Session ended: let the rest of the app know so it can show the login page
