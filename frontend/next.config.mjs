@@ -8,7 +8,9 @@ const nextConfig = {
   },
   async rewrites() {
     return {
-      afterFiles: [{ source: '/:path*', destination: '/' }],
+      // v0's catch-all, so any page URL (like /sales) opens the app,
+      // but it must never swallow /api or /_next requests
+      afterFiles: [{ source: "/:path((?!api/|_next/).*)", destination: "/" }],
       beforeFiles: [],
       fallback: [],
     }
