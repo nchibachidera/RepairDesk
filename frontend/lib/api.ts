@@ -1,71 +1,494 @@
-import type { AuditLog, Customer, Product, Sale, Settings, StockMovement, Ticket, TicketPart, TicketStatus, User } from "@/types"
-import * as db from "@/lib/mockData"
-const delay = <T,>(value: T): Promise<T> => new Promise(resolve => setTimeout(() => resolve(value), 180))
-let currentUser: User | null = null
-const currentUserId = () => currentUser?.id ?? db.users[0].id
-const audit = (action: string, entity: string, entityId: string, details: string) => db.auditLogs.unshift({id:`a${Date.now()}`,userId:currentUserId(),action,entity,entityId,details,createdAt:new Date().toISOString()})
-// TODO: replace with real API call
-export async function login(email: string, password: string) {
-  const account = db.demoAccounts.find(item => item.email === email.trim().toLowerCase() && item.password === password)
-  const user = account && db.users.find(item => item.id === account.userId && item.active)
-  if (!user) throw new Error("Invalid email or password.")
-  currentUser = user
-  return delay(user)
+import type { AuditLog, Customer, Product, Sale, SaleItem, Settings, StockMovement, Ticket, TicketPart, TicketStatus, User } from "@/types"
+import { ApiError, http } from "@/lib/http"
+
+// ---------- small helpers ----------
+
+// Turns an empty form field into null, which the backend accepts for optional values
+const blank = (v: unknown): string | null => {
+  const t = typeof v === "string" ? v.trim() : ""
+  return t === "" ? null : t
 }
-export function setCurrentUser(user: User | null) { currentUser = user }
-// TODO: replace with real API call
-export async function getCurrentUser() { return delay(currentUser) }
-// TODO: replace with real API call
-export async function getDashboardStats() { const today=new Date().toDateString();return delay({income:db.sales.filter(s=>new Date(s.createdAt).toDateString()===today).reduce((a,s)=>a+s.total,0)+db.payments.filter(p=>new Date(p.createdAt).toDateString()===today).reduce((a,p)=>a+p.amount,0),received:db.tickets.filter(t=>new Date(t.dateIn).toDateString()===today).length,completed:db.tickets.filter(t=>t.status==="repaired"&&new Date(t.dateIn).toDateString()===today).length,lowStock:db.products.filter(p=>p.stockQty<=p.reorderLevel).length}) }
-// TODO: replace with real API call
-export async function getTickets(filters: {search?:string;status?:string;priority?:string}={}) { return delay(db.tickets.filter(t=>{const c=db.customers.find(x=>x.id===t.customerId);return (!filters.search||`${t.ticketNo} ${t.deviceModel} ${t.reportedFault} ${c?.name}`.toLowerCase().includes(filters.search.toLowerCase()))&&(!filters.status||t.status===filters.status)&&(!filters.priority||t.priority===filters.priority)})) }
-// TODO: replace with real API call
-export async function getTicketById(id:string) { const t=db.tickets.find(x=>x.id===id);return delay(t?{...t,customer:db.customers.find(c=>c.id===t.customerId),technician:db.users.find(u=>u.id===t.technicianId)}:undefined) }
-// TODO: replace with real API call
-export async function createTicket(data:Partial<Ticket>) { const cost=Number(data.estimatedCost)||0,deposit=Number(data.deposit)||0;const t:Ticket={id:`t${Date.now()}`,ticketNo:`RPR-${String(Date.now()).slice(-6)}`,customerId:data.customerId||db.customers[0].id,deviceBrand:data.deviceBrand||"Tecno",deviceModel:data.deviceModel||"",imei:data.imei||"",reportedFault:data.reportedFault||"",accessoriesLeft:data.accessoriesLeft||"Phone only",status:"received",priority:data.priority||"normal",estimatedCost:cost,deposit,totalPaid:deposit,balance:cost-deposit,technicianId:data.technicianId||db.users[1].id,notes:data.notes||"",dateIn:new Date().toISOString(),expectedDate:data.expectedDate||"",dateOut:""};db.tickets.unshift(t);audit("Created ticket","Ticket",t.id,`Created ${t.ticketNo}`);return delay(t) }
-// TODO: replace with real API call
-export async function updateTicket(id:string,data:Partial<Ticket>) { const t=db.tickets.find(x=>x.id===id);if(t)Object.assign(t,data);return delay(t) }
-// TODO: replace with real API call
-export async function updateTicketStatus(id:string,status:TicketStatus) { const t=db.tickets.find(x=>x.id===id);if(t){t.status=status;if(status==="collected")t.dateOut=new Date().toISOString();audit("Updated repair status","Ticket",id,`Status changed to ${status}`)}return delay(t) }
-// TODO: replace with real API call
-export async function addTicketPart(ticketId:string,data:{productId:string;quantity:number}) {const p=db.products.find(x=>x.id===data.productId);if(!Number.isInteger(data.quantity)||data.quantity<1)throw new Error("Quantity must be a positive whole number.");if(!p||p.stockQty<data.quantity)throw new Error("This part does not have enough stock.");p.stockQty-=data.quantity;const part:TicketPart={id:`tp${Date.now()}`,ticketId,productId:p.id,quantity:data.quantity,unitPrice:p.sellingPrice};db.ticketParts.unshift(part);db.stockMovements.unshift({id:`m${Date.now()}`,productId:p.id,type:"repair_use",quantity:data.quantity,reference:ticketId,userId:currentUserId(),createdAt:new Date().toISOString()});audit("Used part","Ticket",ticketId,`${data.quantity} × ${p.name}`);return delay(part)}
-// TODO: replace with real API call
-export async function addPayment(ticketId:string,data:{amount:number;method:string}) {const t=db.tickets.find(x=>x.id===ticketId);if(!Number.isFinite(data.amount)||data.amount<=0)throw new Error("Payment amount must be greater than zero.");if(!t)throw new Error("Repair ticket not found.");if(data.amount>t.balance)throw new Error("Payment cannot exceed the outstanding balance.");t.totalPaid+=data.amount;t.balance=Math.max(0,t.estimatedCost-t.totalPaid);db.payments.unshift({id:`pay${Date.now()}`,ticketId,amount:data.amount,method:data.method,createdAt:new Date().toISOString()});audit("Recorded payment","Ticket",ticketId,`₦${data.amount.toLocaleString()} received`);return delay(t)}
-// TODO: replace with real API call
-export async function getCustomers(search="") {return delay(db.customers.filter(c=>`${c.name} ${c.phone} ${c.email}`.toLowerCase().includes(search.toLowerCase())))}
-// TODO: replace with real API call
-export async function getCustomerById(id:string) {const c=db.customers.find(x=>x.id===id);return delay(c?{...c,tickets:db.tickets.filter(t=>t.customerId===id),sales:db.sales.filter(s=>s.customerId===id)}:undefined)}
-// TODO: replace with real API call
-export async function createCustomer(data:Partial<Customer>) {const c:Customer={id:`c${Date.now()}`,name:data.name||"New customer",phone:data.phone||"",email:data.email||"",address:data.address||"",createdAt:new Date().toISOString()};db.customers.unshift(c);audit("Created customer","Customer",c.id,c.name);return delay(c)}
-// TODO: replace with real API call
-export async function updateCustomer(id:string,data:Partial<Customer>) {const c=db.customers.find(x=>x.id===id);if(c)Object.assign(c,data);return delay(c)}
-// TODO: replace with real API call
-export async function getProducts(filters:{search?:string;category?:string}={}) {return delay(db.products.filter(p=>p.active&&(!filters.search||`${p.name} ${p.sku}`.toLowerCase().includes(filters.search.toLowerCase()))&&(!filters.category||p.category===filters.category)))}
-// TODO: replace with real API call
-export async function createProduct(data:Partial<Product>) {const p:Product={id:`p${Date.now()}`,sku:data.sku||`RD-${Date.now().toString().slice(-4)}`,name:data.name||"New product",category:data.category||"Accessories",type:data.type||"accessory",costPrice:Number(data.costPrice)||0,sellingPrice:Number(data.sellingPrice)||0,stockQty:Number(data.stockQty)||0,reorderLevel:Number(data.reorderLevel)||5,active:true};db.products.unshift(p);audit("Created product","Product",p.id,p.name);return delay(p)}
-// TODO: replace with real API call
-export async function updateProduct(id:string,data:Partial<Product>) {const p=db.products.find(x=>x.id===id);if(p)Object.assign(p,data);return delay(p)}
-// TODO: replace with real API call
-export async function restockProduct(id:string,quantity:number) {const p=db.products.find(x=>x.id===id);if(p){p.stockQty+=quantity;db.stockMovements.unshift({id:`m${Date.now()}`,productId:id,type:"restock",quantity,reference:`PO-${Date.now().toString().slice(-5)}`,userId:currentUserId(),createdAt:new Date().toISOString()});audit("Restocked product","Product",id,`${quantity} units added`)}return delay(p)}
-// TODO: replace with real API call
-export async function getStockMovements(filters:{search?:string}={}) {return delay(db.stockMovements.filter(m=>!filters.search||`${m.reference} ${db.products.find(p=>p.id===m.productId)?.name}`.toLowerCase().includes(filters.search.toLowerCase())))}
-// TODO: replace with real API call
-export async function createSale(data:{items:{productId:string;quantity:number}[];discount:number;paymentMethod:Sale["paymentMethod"];customerId?:string}) {if(!data.items.length)throw new Error("Add at least one product to the sale.");if(!Number.isFinite(data.discount)||data.discount<0)throw new Error("Discount must be zero or greater.");const quantities=new Map<string,number>();for(const item of data.items){if(!Number.isInteger(item.quantity)||item.quantity<1)throw new Error("Product quantities must be positive whole numbers.");quantities.set(item.productId,(quantities.get(item.productId)||0)+item.quantity)}const items=[...quantities].map(([productId,quantity])=>{const p=db.products.find(x=>x.id===productId);if(!p||p.stockQty<quantity)throw new Error("One or more products do not have enough stock.");return {productId:p.id,name:p.name,quantity,unitPrice:p.sellingPrice}});const subtotal=items.reduce((n,i)=>n+i.quantity*i.unitPrice,0);if(data.discount>subtotal)throw new Error("Discount cannot exceed the subtotal.");items.forEach(i=>{const p=db.products.find(x=>x.id===i.productId)!;p.stockQty-=i.quantity;db.stockMovements.unshift({id:`m${Date.now()}${i.productId}`,productId:p.id,type:"sale",quantity:i.quantity,reference:`RCP-${Date.now().toString().slice(-5)}`,userId:currentUserId(),createdAt:new Date().toISOString()})});const sale:Sale={id:`s${Date.now()}`,receiptNo:`RCP-${String(Date.now()).slice(-5)}`,customerId:data.customerId,items,subtotal,discount:data.discount,total:subtotal-data.discount,paymentMethod:data.paymentMethod,cashierId:currentUserId(),createdAt:new Date().toISOString()};db.sales.unshift(sale);audit("Completed sale","Sale",sale.id,"POS checkout completed");return delay(sale)}
-// TODO: replace with real API call
-export async function getSales(filters:{search?:string}={}) {return delay(db.sales.filter(s=>!filters.search||`${s.receiptNo} ${db.users.find(u=>u.id===s.cashierId)?.name}`.toLowerCase().includes(filters.search.toLowerCase())))}
-// TODO: replace with real API call
-export async function getSaleById(id:string) {return delay(db.sales.find(x=>x.id===id||x.receiptNo===id))}
-// TODO: replace with real API call
-export async function getReports(_range?:unknown) {return delay({sales:db.sales,tickets:db.tickets,products:db.products,users:db.users})}
-// TODO: replace with real API call
-export async function getUsers() {return delay(db.users)}
-// TODO: replace with real API call
-export async function createUser(data:Partial<User>) {const u:User={id:`u${Date.now()}`,name:data.name||"New staff",email:data.email||"",role:data.role||"staff",active:true,createdAt:new Date().toISOString()};db.users.push(u);audit("Created user","User",u.id,u.name);return delay(u)}
-// TODO: replace with real API call
-export async function updateUser(id:string,data:Partial<User>) {const u=db.users.find(x=>x.id===id);if(u)Object.assign(u,data);return delay(u)}
-// TODO: replace with real API call
-export async function getAuditLogs(filters:{search?:string}={}) {return delay(db.auditLogs.filter(a=>!filters.search||`${a.action} ${a.details} ${db.users.find(u=>u.id===a.userId)?.name}`.toLowerCase().includes(filters.search.toLowerCase())))}
-// TODO: replace with real API call
-export async function getSettings() {return delay(db.settings)}
-// TODO: replace with real API call
-export async function updateSettings(data:Partial<Settings>) {Object.assign(db.settings,data);return delay(db.settings)}
+
+async function emptyIfForbidden<T>(load: () => Promise<T[]>): Promise<T[]> {
+  try {
+    return await load()
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 403) return []
+    throw error
+  }
+}
+
+// ---------- mappers: backend shape -> the shape the screens expect ----------
+
+const mapUser = (u: any): User => ({
+  id: u.id,
+  name: u.name,
+  email: u.email ?? "",
+  role: u.role,
+  active: u.active ?? true,
+  createdAt: u.createdAt ?? "",
+})
+
+const mapCustomer = (c: any): Customer => ({
+  id: c.id,
+  name: c.name,
+  phone: c.phone,
+  email: c.email ?? "",
+  address: c.address ?? "",
+  createdAt: c.createdAt,
+})
+
+const mapTicket = (t: any): Ticket => ({
+  id: t.id,
+  ticketNo: t.ticketNo,
+  customerId: t.customerId,
+  customerName: t.customerName ?? "",
+  customerPhone: t.customerPhone ?? "",
+  deviceBrand: t.deviceBrand,
+  deviceModel: t.deviceModel,
+  imei: t.imei ?? "",
+  reportedFault: t.reportedFault,
+  accessoriesLeft: t.accessoriesLeft ?? "",
+  status: t.status,
+  priority: t.priority,
+  estimatedCost: t.estimatedCost,
+  deposit: t.totalPaid, // a deposit is simply the first payment
+  totalPaid: t.totalPaid,
+  balance: t.balance,
+  technicianId: t.technicianId ?? "",
+  technicianName: t.technicianName ?? "",
+  notes: t.notes ?? "",
+  dateIn: t.dateIn,
+  expectedDate: t.expectedDate ?? "",
+  dateOut: t.dateOut ?? "",
+})
+
+const mapProduct = (p: any): Product => ({
+  id: p.id,
+  sku: p.sku,
+  name: p.name,
+  category: p.category,
+  type: p.type,
+  costPrice: p.costPrice, // undefined for staff
+  sellingPrice: p.sellingPrice,
+  stockQty: p.stockQty,
+  reorderLevel: p.reorderLevel,
+  active: p.active,
+  imageUrl: p.imageUrl ?? "",
+})
+
+const mapSaleItem = (i: any): SaleItem => ({
+  productId: i.productId,
+  name: i.name,
+  quantity: i.quantity,
+  unitPrice: i.unitPrice,
+})
+
+const mapSale = (s: any): Sale => {
+  const items: SaleItem[] = (s.items ?? []).map(mapSaleItem)
+  return {
+    id: s.id,
+    receiptNo: s.receiptNo,
+    customerId: s.customerId ?? undefined,
+    customerName: s.customerName ?? "",
+    items,
+    itemCount: s.itemCount ?? items.reduce((n, i) => n + i.quantity, 0),
+    subtotal: s.subtotal,
+    discount: s.discount,
+    total: s.total,
+    paymentMethod: s.paymentMethod,
+    cashierId: s.cashierId ?? "",
+    cashierName: s.cashierName ?? "",
+    createdAt: s.createdAt,
+    voided: Boolean(s.voided),
+    voidReason: s.voidReason ?? "",
+    voidedAt: s.voidedAt ?? "",
+  }
+}
+
+const mapSettings = (s: any): Settings => ({
+  shopName: s.shopName ?? "",
+  address: s.address ?? "",
+  phone: s.phone ?? "",
+  receiptFooter: s.receiptFooter ?? "",
+  lowStockThreshold: s.lowStockThreshold ?? 5,
+})
+
+// ---------- audit log: turn the stored JSON into readable text ----------
+
+const AUDIT_LABELS: Record<string, string> = {
+  login: "Signed in",
+  login_failed: "Failed sign-in attempt",
+  change_password: "Changed password",
+  reset_password: "Reset a password",
+  status_change: "Changed repair status",
+  add_part: "Added a part to a repair",
+  remove_part: "Removed a part from a repair",
+  payment: "Recorded a payment",
+  restock: "Restocked a product",
+  stock_adjustment: "Adjusted stock",
+  sale: "Completed a sale",
+  void_sale: "Voided a sale",
+}
+
+const auditLabel = (action: string, entity: string) => {
+  if (action === "create") return `Created ${entity}`
+  if (action === "update") return `Updated ${entity}`
+  return AUDIT_LABELS[action] ?? action.replace(/_/g, " ")
+}
+
+const naira = (n: unknown) => (typeof n === "number" ? `₦${n.toLocaleString("en-NG")}` : "")
+const words = (s: unknown) => (typeof s === "string" ? s.replace(/_/g, " ") : "")
+
+function auditDetails(action: string, d: Record<string, any> | null): string {
+  if (!d) return ""
+  switch (action) {
+    case "status_change":
+      return `${words(d.from)} → ${words(d.to)}`
+    case "payment":
+      return [naira(d.amount), d.method ? `via ${d.method}` : "", d.ticketNo].filter(Boolean).join(" · ")
+    case "sale":
+      return [d.receiptNo, naira(d.total), d.paymentMethod].filter(Boolean).join(" · ")
+    case "void_sale":
+      return [d.receiptNo, naira(d.total), d.reason].filter(Boolean).join(" · ")
+    case "add_part":
+    case "remove_part":
+      return [`${d.quantity ?? ""} × part`, d.ticketNo].filter(Boolean).join(" on ")
+    case "restock":
+      return [`+${d.quantity}`, d.reference].filter(Boolean).join(" · ")
+    case "stock_adjustment":
+      return [`${d.quantity}`, d.reason].filter(Boolean).join(" · ")
+    case "login_failed":
+      return typeof d.email === "string" ? d.email : ""
+    case "login":
+    case "change_password":
+    case "reset_password":
+      return ""
+    default: {
+      const main = d.name ?? d.ticketNo ?? d.sku ?? d.receiptNo
+      if (main) return String(main)
+      if (Array.isArray(d.fields)) return `Changed: ${d.fields.join(", ")}`
+      return ""
+    }
+  }
+}
+
+// ---------- dashboard ----------
+
+export async function getDashboardStats() {
+  const d = await http<{
+    stats: { todayIncome?: number; repairsReceivedToday: number; repairsCompletedToday: number; lowStockCount: number }
+    repairsByStatus: { status: string; count: number }[]
+    incomeLast7Days?: { date: string; repairs: number; sales: number; total: number }[]
+  }>("/dashboard")
+  return {
+    income: d.stats.todayIncome ?? 0,
+    received: d.stats.repairsReceivedToday,
+    completed: d.stats.repairsCompletedToday,
+    lowStock: d.stats.lowStockCount,
+    hasIncome: d.stats.todayIncome !== undefined, // false for staff accounts
+    series: d.incomeLast7Days ?? [],
+    byStatus: d.repairsByStatus,
+  }
+}
+
+// ---------- tickets ----------
+
+export async function getTickets(filters: { search?: string; status?: string; priority?: string } = {}) {
+  const { tickets } = await http<{ tickets: any[] }>("/tickets", {
+    query: { status: filters.status, priority: filters.priority, search: filters.search, limit: 100 },
+  })
+  return tickets.map(mapTicket)
+}
+
+export async function getTicketById(id: string) {
+  const { ticket } = await http<{ ticket: any }>(`/tickets/${id}`)
+  return mapTicket(ticket)
+}
+
+export async function createTicket(data: Partial<Ticket>) {
+  const estimatedCost = Number(data.estimatedCost) || 0
+  const deposit = Number(data.deposit) || 0
+  if (deposit < 0) throw new ApiError(400, "The deposit cannot be negative")
+  if (deposit > estimatedCost) throw new ApiError(400, "The deposit cannot be more than the estimated cost")
+
+  const { ticket } = await http<{ ticket: any }>("/tickets", {
+    method: "POST",
+    body: {
+      customerId: data.customerId,
+      deviceBrand: data.deviceBrand,
+      deviceModel: data.deviceModel?.trim(),
+      imei: blank(data.imei),
+      reportedFault: data.reportedFault?.trim(),
+      accessoriesLeft: blank(data.accessoriesLeft),
+      priority: data.priority ?? "normal",
+      estimatedCost,
+      technicianId: blank(data.technicianId),
+      notes: blank(data.notes),
+      expectedDate: blank(data.expectedDate),
+    },
+  })
+
+  // A deposit is recorded as the first (cash) payment on the new ticket
+  if (deposit > 0) {
+    try {
+      await http(`/tickets/${ticket.id}/payments`, { method: "POST", body: { amount: deposit, method: "cash" } })
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "unknown error"
+      throw new ApiError(0, `Ticket ${ticket.ticketNo} was created, but the deposit could not be recorded: ${reason}`)
+    }
+  }
+  return getTicketById(ticket.id)
+}
+
+export async function updateTicket(id: string, data: Partial<Ticket>) {
+  const body: Record<string, unknown> = {}
+  if (data.deviceBrand !== undefined) body.deviceBrand = data.deviceBrand
+  if (data.deviceModel !== undefined) body.deviceModel = data.deviceModel
+  if (data.imei !== undefined) body.imei = blank(data.imei)
+  if (data.reportedFault !== undefined) body.reportedFault = data.reportedFault
+  if (data.accessoriesLeft !== undefined) body.accessoriesLeft = blank(data.accessoriesLeft)
+  if (data.priority !== undefined) body.priority = data.priority
+  if (data.estimatedCost !== undefined) body.estimatedCost = Number(data.estimatedCost)
+  if (data.technicianId !== undefined) body.technicianId = blank(data.technicianId)
+  if (data.notes !== undefined) body.notes = blank(data.notes)
+  if (data.expectedDate !== undefined) body.expectedDate = blank(data.expectedDate)
+  const { ticket } = await http<{ ticket: any }>(`/tickets/${id}`, { method: "PATCH", body })
+  return mapTicket(ticket)
+}
+
+export async function updateTicketStatus(id: string, status: TicketStatus) {
+  const { ticket } = await http<{ ticket: any }>(`/tickets/${id}/status`, { method: "PATCH", body: { status } })
+  return mapTicket(ticket)
+}
+
+export async function addTicketPart(ticketId: string, data: { productId: string; quantity: number }) {
+  const { part } = await http<{ part: any }>(`/tickets/${ticketId}/parts`, { method: "POST", body: data })
+  const mapped: TicketPart = {
+    id: part.id,
+    ticketId,
+    productId: part.productId,
+    quantity: part.quantity,
+    unitPrice: part.unitPrice,
+  }
+  return mapped
+}
+
+export async function addPayment(ticketId: string, data: { amount: number; method: string }) {
+  const { ticket } = await http<{ ticket: any }>(`/tickets/${ticketId}/payments`, { method: "POST", body: data })
+  return mapTicket(ticket)
+}
+
+// ---------- customers ----------
+
+export async function getCustomers(search = "") {
+  const { customers } = await http<{ customers: any[] }>("/customers", { query: { search } })
+  return customers.map(mapCustomer)
+}
+
+export async function getCustomerById(id: string) {
+  const { customer } = await http<{ customer: any }>(`/customers/${id}`)
+  return mapCustomer(customer)
+}
+
+export async function createCustomer(data: Partial<Customer>) {
+  const { customer } = await http<{ customer: any }>("/customers", {
+    method: "POST",
+    body: { name: data.name?.trim(), phone: data.phone?.trim(), email: blank(data.email), address: blank(data.address) },
+  })
+  return mapCustomer(customer)
+}
+
+export async function updateCustomer(id: string, data: Partial<Customer>) {
+  const body: Record<string, unknown> = {}
+  if (data.name !== undefined) body.name = data.name.trim()
+  if (data.phone !== undefined) body.phone = data.phone.trim()
+  if (data.email !== undefined) body.email = blank(data.email)
+  if (data.address !== undefined) body.address = blank(data.address)
+  const { customer } = await http<{ customer: any }>(`/customers/${id}`, { method: "PATCH", body })
+  return mapCustomer(customer)
+}
+
+// ---------- products and stock ----------
+
+export async function getProducts(filters: { search?: string; category?: string } = {}) {
+  const { products } = await http<{ products: any[] }>("/products", {
+    query: { search: filters.search, category: filters.category, limit: 200 },
+  })
+  return products.map(mapProduct)
+}
+
+export async function createProduct(data: Partial<Product>) {
+  const sku = blank(data.sku) ?? `RD-${Date.now().toString().slice(-6)}`
+  const { product } = await http<{ product: any }>("/products", {
+    method: "POST",
+    body: {
+      sku,
+      name: data.name?.trim(),
+      category: data.category?.trim(),
+      type: data.type ?? "accessory",
+      costPrice: Number(data.costPrice) || 0,
+      sellingPrice: Number(data.sellingPrice) || 0,
+      reorderLevel: Number(data.reorderLevel) || 0,
+      initialStock: Number(data.stockQty) || 0,
+    },
+  })
+  return mapProduct(product)
+}
+
+export async function updateProduct(id: string, data: Partial<Product>) {
+  const body: Record<string, unknown> = {}
+  if (data.sku !== undefined) body.sku = data.sku
+  if (data.name !== undefined) body.name = data.name
+  if (data.category !== undefined) body.category = data.category
+  if (data.type !== undefined) body.type = data.type
+  if (data.costPrice !== undefined) body.costPrice = Number(data.costPrice)
+  if (data.sellingPrice !== undefined) body.sellingPrice = Number(data.sellingPrice)
+  if (data.reorderLevel !== undefined) body.reorderLevel = Number(data.reorderLevel)
+  if (data.active !== undefined) body.active = data.active
+  const { product } = await http<{ product: any }>(`/products/${id}`, { method: "PATCH", body })
+  return mapProduct(product)
+}
+
+export async function restockProduct(id: string, quantity: number) {
+  const { product } = await http<{ product: any }>(`/products/${id}/restock`, { method: "POST", body: { quantity } })
+  return mapProduct(product)
+}
+
+export async function getStockMovements(_filters: { search?: string } = {}): Promise<StockMovement[]> {
+  const { movements } = await http<{ movements: any[] }>("/products/movements", { query: { limit: 200 } })
+  return movements.map((m) => ({
+    id: m.id,
+    productId: m.productId,
+    productName: m.productName ?? "",
+    type: m.type,
+    quantity: m.quantity,
+    reference: m.reference ?? "",
+    userId: "",
+    userName: m.userName ?? "",
+    createdAt: m.createdAt,
+  }))
+}
+
+// ---------- sales ----------
+
+export async function createSale(data: {
+  items: { productId: string; quantity: number }[]
+  discount: number
+  paymentMethod: Sale["paymentMethod"]
+  customerId?: string
+}) {
+  const { sale } = await http<{ sale: any }>("/sales", {
+    method: "POST",
+    body: {
+      items: data.items,
+      discount: Number(data.discount) || 0,
+      paymentMethod: data.paymentMethod,
+      customerId: data.customerId ?? null,
+    },
+  })
+  return mapSale(sale)
+}
+
+export async function getSales(_filters: { search?: string } = {}) {
+  const { sales } = await http<{ sales: any[] }>("/sales", { query: { limit: 100 } })
+  return sales.map(mapSale)
+}
+
+export async function getSaleById(id: string) {
+  const { sale } = await http<{ sale: any }>(`/sales/${id}`)
+  return mapSale(sale)
+}
+
+export async function voidSale(id: string, reason: string) {
+  const { sale } = await http<{ sale: any }>(`/sales/${id}/void`, { method: "POST", body: { reason } })
+  return mapSale(sale)
+}
+
+// ---------- reports (used by the reports view in stage 2) ----------
+
+export type ReportData = {
+  range: { from: string; to: string }
+  summary: { repairsIncome: number; salesIncome: number; totalIncome: number; paymentsCount: number; salesCount: number }
+  byMethod: { method: string; total: number }[]
+  topProducts: { productId: string; name: string; unitsSold: number; revenue: number }[]
+  technicians: { technician: string; received: number; completed: number }[]
+}
+
+export function getReports(range: { from?: string; to?: string } = {}) {
+  return http<ReportData>("/reports", { query: range })
+}
+
+// ---------- users ----------
+
+export async function getUsers(): Promise<User[]> {
+  try {
+    const { users } = await http<{ users: any[] }>("/users")
+    return users.map(mapUser)
+  } catch (error) {
+    // Staff cannot list accounts, but may see names for the technician dropdown
+    if (error instanceof ApiError && error.status === 403) {
+      const { users } = await http<{ users: any[] }>("/users/options")
+      return users.map((u) => mapUser({ ...u, role: "staff" }))
+    }
+    throw error
+  }
+}
+
+export async function createUser(data: Partial<User> & { password?: string }) {
+  const { user } = await http<{ user: any }>("/users", {
+    method: "POST",
+    body: { name: data.name?.trim(), email: data.email?.trim().toLowerCase(), role: data.role ?? "staff", password: data.password },
+  })
+  return mapUser(user)
+}
+
+export async function updateUser(id: string, data: Partial<User>) {
+  const body: Record<string, unknown> = {}
+  if (data.name !== undefined) body.name = data.name
+  if (data.email !== undefined) body.email = data.email
+  if (data.role !== undefined) body.role = data.role
+  if (data.active !== undefined) body.active = data.active
+  const { user } = await http<{ user: any }>(`/users/${id}`, { method: "PATCH", body })
+  return mapUser(user)
+}
+
+// ---------- audit log (owner only) ----------
+
+export async function getAuditLogs(_filters: { search?: string } = {}): Promise<AuditLog[]> {
+  const rows = await emptyIfForbidden(async () => {
+    const { logs } = await http<{ logs: any[] }>("/audit-logs", { query: { limit: 200 } })
+    return logs
+  })
+  return rows.map((a) => ({
+    id: a.id,
+    userId: a.userId ?? "",
+    userName: a.userName ?? "System",
+    action: auditLabel(a.action, a.entity),
+    entity: a.entity,
+    entityId: a.entityId ?? "",
+    details: auditDetails(a.action, a.details),
+    createdAt: a.createdAt,
+  }))
+}
+
+// ---------- settings ----------
+
+export async function getSettings() {
+  const { settings } = await http<{ settings: any }>("/settings")
+  return mapSettings(settings)
+}
+
+export async function updateSettings(data: Partial<Settings>) {
+  const { settings } = await http<{ settings: any }>("/settings", {
+    method: "PATCH",
+    body: {
+      shopName: data.shopName?.trim(),
+      address: data.address?.trim(),
+      phone: data.phone?.trim(),
+      receiptFooter: data.receiptFooter?.trim(),
+      lowStockThreshold: data.lowStockThreshold,
+    },
+  })
+  return mapSettings(settings)
+}
