@@ -492,3 +492,33 @@ export async function updateSettings(data: Partial<Settings>) {
   })
   return mapSettings(settings)
 }
+
+// ---------- ticket parts and payments (shown on the ticket page) ----------
+
+export type PartLine = {
+  id: string
+  productId: string
+  productName: string
+  sku: string
+  quantity: number
+  unitPrice: number
+  lineTotal: number
+}
+
+export type PaymentLine = { id: string; amount: number; method: string; receivedBy: string; createdAt: string }
+
+export async function getTicketParts(ticketId: string): Promise<PartLine[]> {
+  const { parts } = await http<{ parts: PartLine[] }>(`/tickets/${ticketId}/parts`)
+  return parts
+}
+
+export async function getTicketPayments(ticketId: string): Promise<PaymentLine[]> {
+  const { payments } = await http<{ payments: any[] }>(`/tickets/${ticketId}/payments`)
+  return payments.map((p) => ({
+    id: p.id,
+    amount: p.amount,
+    method: p.method,
+    receivedBy: p.receivedBy ?? "",
+    createdAt: p.createdAt,
+  }))
+}
